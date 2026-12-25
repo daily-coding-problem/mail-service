@@ -14,7 +14,6 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -51,9 +50,8 @@ class MailSenderAddressTest {
 				.header("Authorization", "Bearer made-up-service-token"))
 			.andExpect(status().isOk());
 
-		// The send runs on another thread, after the response.
 		ArgumentCaptor<CreateEmailOptions> sent = ArgumentCaptor.forClass(CreateEmailOptions.class);
-		verify(provider, timeout(5000)).send(sent.capture());
+		verify(provider).send(sent.capture());
 		assertThat(sent.getValue().getFrom()).isEqualTo("made-up-sender@example.com");
 		assertThat(sent.getValue().getTo()).containsExactly("made-up@example.com");
 	}

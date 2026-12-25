@@ -89,8 +89,7 @@ public class MailControllerImpl implements MailController {
 
 	@Override
 	public void sendEmail(Email email) throws ResendException {
-		// Resolved here because the send itself runs after the response: only a refusal raised now reaches the caller,
-		// and the api-service records a problem as sent unless this route answers with an error.
+		// Resolved before the retried send, because trying again cannot fix a sender address that is not set.
 		email.setFrom(senderAddress.forEmail(email));
 		mailService.sendEmail(email);
 	}
