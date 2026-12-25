@@ -1,0 +1,215 @@
+// Runs the mail-service with the two services it calls, asks it for two emails and draws them into the banner.
+const crypto = require('crypto');
+const fs = require('fs');
+const net = require('net');
+const os = require('os');
+const path = require('path');
+const { execFileSync, spawn } = require('child_process');
+const { pathToFileURL } = require('url');
+const puppeteer = require('puppeteer-core');
+
+const root = path.join(__dirname, '../..');
+const out = path.join(__dirname, 'out');
+const api = path.resolve(process.env.API_SERVICE_DIR || path.join(root, '../api-service'));
+const email = path.resolve(process.env.EMAIL_SERVICE_DIR || path.join(root, '../email-service'));
+const HOST = '127.0.0.1';
+
+// The services get only these from the shell, so a developer's database or mail key never reaches them.
+const env = Object.fromEntries(['PATH', 'HOME', 'JAVA_HOME', 'TMPDIR'].filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
+// Without a valid locale, PostgreSQL on macOS refuses to start.
+env.LC_ALL = 'C';
+
+// The services refuse their protected routes without a shared token, so each run makes its own throwaway one.
+const token = crypto.randomBytes(32).toString('hex');
+const serviceEnv = { ...env, DCP_SERVICE_TOKEN: token };
+
+const freePort = () => new Promise((resolve) => {
+  const server = net.createServer().listen(0, HOST, () => {
+    const { port } = server.address();
+    server.close(() => resolve(port));
+  });
+});
+
+const running = [];
+function start(name, command, args, options) {
+  const log = path.join(out, `${name}.log`);
+  const fd = fs.openSync(log, 'w');
+  const child = spawn(command, args, { ...options, stdio: ['ignore', fd, fd] });
+  fs.closeSync(fd);
+  running.push({ name, child, log });
+  return child;
+}
+
+async function listening(port) {
+  for (let tries = 0; tries < 240; tries++) {
+    const dead = running.find((s) => s.child.exitCode !== null);
+    if (dead) throw new Error(`${dead.name} stopped. See ${dead.log}`);
+    const open = await new Promise((resolve) => {
+      const socket = net.connect(port, HOST, () => { socket.destroy(); resolve(true); });
+      socket.on('error', () => resolve(false));
+    });
+    if (open) return;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error(`Nothing listens on port ${port}. See the logs in ${out}`);
+}
+
+function jar(dir) {
+  execFileSync('mvn', ['-B', '-q', '-ntp', 'clean', 'package', '-DskipTests'], { cwd: dir, env, stdio: 'inherit' });
+  const name = fs.readdirSync(path.join(dir, 'target')).find((f) => f.endsWith('.jar'));
+  return path.join(dir, 'target', name);
+}
+
+async function emails() {
+  const apiJar = jar(api);
+  const mailJar = jar(root);
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'banner-db-'));
+  const [dbPort, apiPort, emailPort, mailPort] = [await freePort(), await freePort(), await freePort(), await freePort()];
+  const pg = { ...env, PGHOST: HOST, PGPORT: String(dbPort), PGUSER: 'banner', PGDATABASE: 'banner' };
+  let database = false;
+  try {
+    execFileSync('initdb', ['-D', data, '-U', 'banner', '--auth=trust', '--locale=C', '-E', 'UTF8'], { env, stdio: 'ignore' });
+    execFileSync('pg_ctl', ['-D', data, '-w', '-l', path.join(out, 'postgres.log'), '-o',
+      `-p ${dbPort} -c listen_addresses=${HOST} -c unix_socket_directories=''`, 'start'], { env, stdio: 'ignore' });
+    database = true;
+    execFileSync('createdb', [], { env: pg });
+    for (const file of [path.join(api, 'src/main/resources/schema.sql'), path.join(__dirname, 'seed.sql')]) {
+      execFileSync('psql', ['-q', '-v', 'ON_ERROR_STOP=1', '-f', file], { env: pg, stdio: ['ignore', 'ignore', 'inherit'] });
+    }
+
+    const db = { DB_HOST: HOST, DB_PORT: String(dbPort), DB_NAME: 'banner', DB_USERNAME: 'banner', DB_PASSWORD: 'banner' };
+    start('api-service', 'java', ['-jar', apiJar, `--server.address=${HOST}`],
+      { env: { ...serviceEnv, ...db, PORT: String(apiPort), MAIL_SERVICE_URL: `http://${HOST}:${mailPort}` } });
+    // The email-service's server.js takes no address and would listen on every one.
+    start('email-service', process.execPath, ['-e',
+      `require('@babel/register')({presets:['@babel/preset-env','@babel/preset-react']});require('./src/app').listen(${emailPort},'${HOST}')`],
+    { cwd: email, env: serviceEnv });
+    // The key only has to exist for the service to start. Nothing here sends mail.
+    start('mail-service', 'java', ['-jar', mailJar, `--server.address=${HOST}`], {
+      env: {
+        ...serviceEnv, ...db, PORT: String(mailPort), RESEND_API_KEY: 'none',
+        API_SERVICE_URL: `http://${HOST}:${apiPort}`, EMAIL_SERVICE_URL: `http://${HOST}:${emailPort}`,
+      },
+    });
+    await Promise.all([apiPort, emailPort, mailPort].map(listening));
+
+    const pids = running.map((s) => s.child.pid).join(',');
+    console.log(execFileSync('lsof', ['-nP', '-a', '-p', pids, '-iTCP', '-sTCP:LISTEN'], { encoding: 'utf8' }).trim());
+
+    const get = async (slug) => {
+      const url = `http://${HOST}:${mailPort}/api/v1/mail/problem/${slug}`;
+      const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+      const body = await response.text();
+      // The service answers some failures with a plain sentence and status 200.
+      if (!response.ok || !body.startsWith('<!DOCTYPE')) throw new Error(`${url} answered ${response.status}: ${body.slice(0, 200)}`);
+      console.log(`GET /api/v1/mail/problem/${slug} -> ${response.status}, "${body.match(/<h3[^>]*>(.*?)<\/h3>/s)?.[1]}"`);
+      return body;
+    };
+    const named = await get('two-sum');
+    let random = await get('random');
+    // Two identical emails would show nothing for the second choice.
+    for (let tries = 0; random === named && tries < 20; tries++) random = await get('random');
+    if (random === named) throw new Error('/api/v1/mail/problem/random kept returning the named problem');
+    return [named, random];
+  } finally {
+    for (const { child } of running) child.kill();
+    if (database) execFileSync('pg_ctl', ['-D', data, '-m', 'immediate', '-w', 'stop'], { env, stdio: 'ignore' });
+    fs.rmSync(data, { recursive: true, force: true });
+  }
+}
+
+const items = [
+  { label: 'A problem’s email', caption: 'Returns a finished email for the problem you name', slug: 'two-sum' },
+  { label: 'A random one', caption: 'Picks a stored problem and returns its email', slug: 'random' },
+];
+
+const font = (file) => pathToFileURL(require.resolve(file)).href;
+const css = `
+@font-face{font-family:Geist;src:url(${font('@fontsource-variable/geist/files/geist-latin-wght-normal.woff2')});font-weight:100 900}
+@font-face{font-family:GM;src:url(${font('@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2')});font-weight:100 900}
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1600px;height:800px;background:#F7F5FF;color:#211B42;font-family:Geist;overflow:hidden;position:relative;-webkit-font-smoothing:antialiased}
+.edge{position:absolute;left:0;top:0;bottom:0;width:16px;background:#5145DD}
+.box{position:absolute;inset:0;border:2px solid #DDD7F4;border-left:0}
+.left{position:absolute;left:56px;top:48px;width:392px;bottom:48px}
+.org{display:flex;align-items:center;gap:14px;font-size:22px;font-weight:500;color:#615A7E}
+.org img{width:44px;height:44px;display:block}
+.name{font-size:56px;font-weight:600;letter-spacing:-.02em;line-height:1.08;margin-top:22px}
+.sub{font-size:26px;line-height:1.25;color:#615A7E;margin-top:12px;text-wrap:balance}
+.rule{height:2px;background:#DDD7F4;margin:22px 0 18px}
+.item{height:62px;display:flex;align-items:center;font-size:31px;font-weight:500;color:#615A7E;padding-left:20px;border-radius:12px;margin-left:-4px}
+.item.on{background:#5145DD;color:#fff;font-weight:600}
+.win{position:absolute;left:484px;top:40px;width:1076px;height:644px;border-radius:16px;overflow:hidden;border:2px solid #DDD7F4;background:#fff}
+.bar{height:60px;display:flex;align-items:center;padding:0 28px;font:500 23px GM;border-bottom:2px solid #DDD7F4;white-space:pre}
+.bar b{color:#5145DD;font-weight:600}.bar .r{margin-left:auto;color:#615A7E}
+.body{position:absolute;left:0;right:0;top:60px;bottom:0;overflow:hidden}
+.body img{position:absolute;left:0;width:1072px}
+.cap{position:absolute;left:484px;width:1076px;top:706px;text-align:center;font-size:31px;font-weight:500;letter-spacing:-.005em}
+`;
+
+const page = (index, scroll) => `<!doctype html><meta charset="utf-8"><style>${css}</style><div class="box"></div><div class="edge"></div>
+<div class="left"><div class="org"><img src="../avatar.png">Daily Coding Problem</div><div class="name">Mail Service</div>
+<div class="sub">Returns each problem as a finished email</div><div class="rule"></div>
+${items.map((item, i) => `<div class="item${i === index ? ' on' : ''}">${item.label}</div>`).join('')}</div>
+<div class="win"><div class="bar"><b>GET</b> /api/v1/mail/problem/${items[index].slug}<span class="r">200</span></div><div class="body"><img src="email-${index}.png" style="top:${-scroll}px"></div></div>
+<div class="cap">${items[index].caption}</div>`;
+
+(async () => {
+  fs.mkdirSync(out, { recursive: true });
+  const returned = await emails();
+
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME, args: ['--allow-file-access-from-files', '--hide-scrollbars'] });
+  try {
+    const tab = await browser.newPage();
+    const open = async (name, html) => {
+      const file = path.join(out, name);
+      fs.writeFileSync(file, html);
+      await tab.goto(pathToFileURL(file).href, { waitUntil: 'load' });
+      await tab.evaluate(() => document.fonts.ready);
+    };
+
+    // Drawn at a narrow width and scaled up, so the email stays readable when the banner is shown at 800 wide.
+    const scale = 1072 / 660;
+    await tab.setViewport({ width: 660, height: 360, deviceScaleFactor: scale });
+    const depth = [];
+    for (const [i, html] of returned.entries()) {
+      await open(`email-${i}.html`, html);
+      // How far the window can scroll before it runs past the email's end.
+      depth.push(Math.max(0, Math.round((await tab.evaluate(() => document.body.scrollHeight)) * scale) - 584));
+      await tab.screenshot({ path: path.join(out, `email-${i}.png`), fullPage: true });
+    }
+
+    await tab.setViewport({ width: 1600, height: 800 });
+    const shot = async (index, scroll, file) => {
+      await open('banner.html', page(index, scroll));
+      const clipped = await tab.evaluate(() => [
+        document.querySelector('.item:last-child').getBoundingClientRect().bottom > document.querySelector('.left').getBoundingClientRect().bottom && 'menu',
+        document.querySelector('.cap').scrollHeight > 60 && 'caption',
+        document.querySelector('.bar').scrollWidth > document.querySelector('.bar').clientWidth && 'window bar',
+      ].filter(Boolean));
+      if (clipped.length) throw new Error(`Clipped in state ${index}: ${clipped.join(', ')}`);
+      await tab.screenshot({ path: file });
+    };
+
+    await shot(0, 0, path.join(root, 'brand/banner.png'));
+
+    let list = '';
+    let frames = 0;
+    let last;
+    for (let i = 0; i < items.length; i++) {
+      // Each email holds at the top, then scrolls down to its end.
+      for (const [part, seconds] of [[0, 2.2], [0.15, 0.1], [0.4, 0.1], [0.65, 0.1], [0.85, 0.1], [1, 2]]) {
+        last = `${String(frames++).padStart(2, '0')}.png`;
+        await shot(i, Math.round(part * depth[i]), path.join(out, last));
+        list += `file '${last}'\nduration ${seconds}\n`;
+      }
+    }
+    // ffmpeg's concat reader ignores the last duration unless the frame is listed again.
+    fs.writeFileSync(path.join(out, 'frames.txt'), `${list}file '${last}'\n`);
+  } finally {
+    await browser.close();
+  }
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-i', path.join(out, 'frames.txt'), '-vf',
+    'fps=10,split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle',
+    path.join(root, 'brand/banner.gif')]);
+})();
