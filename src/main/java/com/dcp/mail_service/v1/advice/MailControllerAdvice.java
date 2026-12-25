@@ -17,8 +17,9 @@ public class MailControllerAdvice {
 	@ExceptionHandler(ResendException.class)
 	@ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
 	public ResponseEntity<String> handleResendException(ResendException ex) {
-		logger.error("Failed to send email: {}", ex.getMessage(), ex);
-		return new ResponseEntity<>("Failed to send email: " + ex.getMessage(), HttpStatus.SERVICE_UNAVAILABLE);
+		String message = "Email not sent: " + ex.getMessage();
+		logger.error(message, ex);
+		return new ResponseEntity<>(message, HttpStatus.SERVICE_UNAVAILABLE);
 	}
 
 	@ExceptionHandler(SenderNotConfiguredException.class)

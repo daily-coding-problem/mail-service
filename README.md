@@ -91,6 +91,10 @@ Set `DCP_SERVICE_TOKEN` to a long random secret, and set the same value for the 
 
 Set `DEFAULT_FROM_MAIL_ID` to the address the daily emails come from. When `ENVIRONMENT` is `test` or `production`, it must be an address on a domain [verified at Resend](https://resend.com/domains). While it is unset or blank there, `POST /api/v1/mail/send` sends nothing and answers `503` with a message naming the setting, unless the request carries its own `from` address. In `development`, an unset address falls back to Resend's test sender, `onboarding@resend.dev`.
 
+**Sending and Retries**
+
+`POST /api/v1/mail/send` answers `200` only after Resend has accepted the email. When Resend refuses it or cannot be reached, the service tries up to `RETRY_MAX_ATTEMPTS` times in all (default `3`), waiting `RETRY_MAX_DELAY` milliseconds between tries (default `1000`). If every try fails, it answers `503` with the reason.
+
 ## Usage
 
 Start the service with Docker:
