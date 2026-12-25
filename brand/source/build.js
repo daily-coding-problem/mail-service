@@ -1,4 +1,5 @@
 // Runs the mail-service with the two services it calls, asks it for two emails and draws them into the banner.
+const crypto = require('crypto');
 const fs = require('fs');
 const net = require('net');
 const os = require('os');
@@ -17,6 +18,10 @@ const HOST = '127.0.0.1';
 const env = Object.fromEntries(['PATH', 'HOME', 'JAVA_HOME', 'TMPDIR'].filter((k) => process.env[k]).map((k) => [k, process.env[k]]));
 // Without a valid locale, PostgreSQL on macOS refuses to start.
 env.LC_ALL = 'C';
+
+// The services refuse their protected routes without a shared token, so each run makes its own throwaway one.
+const token = crypto.randomBytes(32).toString('hex');
+const serviceEnv = { ...env, DCP_SERVICE_TOKEN: token };
 
 const freePort = () => new Promise((resolve) => {
   const server = net.createServer().listen(0, HOST, () => {
@@ -74,15 +79,15 @@ async function emails() {
 
     const db = { DB_HOST: HOST, DB_PORT: String(dbPort), DB_NAME: 'banner', DB_USERNAME: 'banner', DB_PASSWORD: 'banner' };
     start('api-service', 'java', ['-jar', apiJar, `--server.address=${HOST}`],
-      { env: { ...env, ...db, PORT: String(apiPort), MAIL_SERVICE_URL: `http://${HOST}:${mailPort}` } });
+      { env: { ...serviceEnv, ...db, PORT: String(apiPort), MAIL_SERVICE_URL: `http://${HOST}:${mailPort}` } });
     // The email-service's server.js takes no address and would listen on every one.
     start('email-service', process.execPath, ['-e',
       `require('@babel/register')({presets:['@babel/preset-env','@babel/preset-react']});require('./src/app').listen(${emailPort},'${HOST}')`],
-    { cwd: email, env });
+    { cwd: email, env: serviceEnv });
     // The key only has to exist for the service to start. Nothing here sends mail.
     start('mail-service', 'java', ['-jar', mailJar, `--server.address=${HOST}`], {
       env: {
-        ...env, ...db, PORT: String(mailPort), RESEND_API_KEY: 'none',
+        ...serviceEnv, ...db, PORT: String(mailPort), RESEND_API_KEY: 'none',
         API_SERVICE_URL: `http://${HOST}:${apiPort}`, EMAIL_SERVICE_URL: `http://${HOST}:${emailPort}`,
       },
     });
@@ -93,7 +98,7 @@ async function emails() {
 
     const get = async (slug) => {
       const url = `http://${HOST}:${mailPort}/api/v1/mail/problem/${slug}`;
-      const response = await fetch(url);
+      const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
       const body = await response.text();
       // The service answers some failures with a plain sentence and status 200.
       if (!response.ok || !body.startsWith('<!DOCTYPE')) throw new Error(`${url} answered ${response.status}: ${body.slice(0, 200)}`);
