@@ -1,6 +1,8 @@
 package com.dcp.mail_service.v1.controllers;
 
 import com.resend.Resend;
+import com.resend.core.exception.ResendException;
+import com.resend.core.net.RequestOptions;
 import com.resend.services.emails.Emails;
 import com.resend.services.emails.model.CreateEmailResponse;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,9 +45,9 @@ class MailSendFailureTest {
 		{"to":"made-up@example.com","from":null,"subject":"Daily Coding Problem - Two Sum","html":"<p>Made-up</p>"}
 		""";
 
-	// Both in the form resend-java 3.1.0 throws them.
-	private static final RuntimeException REFUSED = new RuntimeException("Failed to send email: 403 "
-		+ "{\"statusCode\":403,\"message\":\"The example.com domain is not verified.\",\"name\":\"validation_error\"}");
+	// Both in the form resend-java 4.13.0 throws them.
+	private static final ResendException REFUSED = new ResendException(403,
+		"{\"statusCode\":403,\"message\":\"The example.com domain is not verified.\",\"name\":\"validation_error\"}");
 	private static final RuntimeException UNREACHABLE = new RuntimeException(
 		new ConnectException("Failed to connect to api.resend.com/203.0.113.1:443"));
 
@@ -64,33 +66,33 @@ class MailSendFailureTest {
 
 	@Test
 	void aRefusedEmailIsAnsweredWithTheReasonAfterEveryTry() throws Exception {
-		when(provider.send(any())).thenThrow(REFUSED);
+		when(provider.send(any(), any(RequestOptions.class))).thenThrow(REFUSED);
 
 		sendDailyEmail()
 			.andExpect(status().isServiceUnavailable())
 			.andExpect(content().string(containsString("The example.com domain is not verified.")));
 
-		verify(provider, times(3)).send(any());
+		verify(provider, times(3)).send(any(), any(RequestOptions.class));
 	}
 
 	@Test
 	void anUnreachableProviderIsAnsweredWithAnErrorAfterEveryTry() throws Exception {
-		when(provider.send(any())).thenThrow(UNREACHABLE);
+		when(provider.send(any(), any(RequestOptions.class))).thenThrow(UNREACHABLE);
 
 		sendDailyEmail()
 			.andExpect(status().isServiceUnavailable())
 			.andExpect(content().string(containsString("Failed to connect to api.resend.com")));
 
-		verify(provider, times(3)).send(any());
+		verify(provider, times(3)).send(any(), any(RequestOptions.class));
 	}
 
 	@Test
 	void anEmailAcceptedOnALaterTryIsAnsweredAsSentAndNotSentAgain() throws Exception {
-		when(provider.send(any())).thenThrow(UNREACHABLE).thenReturn(new CreateEmailResponse("made-up-id"));
+		when(provider.send(any(), any(RequestOptions.class))).thenThrow(UNREACHABLE).thenReturn(new CreateEmailResponse("made-up-id"));
 
 		sendDailyEmail().andExpect(status().isOk());
 
-		verify(provider, times(2)).send(any());
+		verify(provider, times(2)).send(any(), any(RequestOptions.class));
 	}
 
 	private ResultActions sendDailyEmail() throws Exception {

@@ -93,7 +93,9 @@ Set `DEFAULT_FROM_MAIL_ID` to the address the daily emails come from. When `ENVI
 
 **Sending and Retries**
 
-`POST /api/v1/mail/send` answers `200` only after Resend has accepted the email. When Resend refuses it or cannot be reached, the service tries up to `RETRY_MAX_ATTEMPTS` times in all (default `3`), waiting `RETRY_MAX_DELAY` milliseconds between tries (default `1000`). If every try fails, it answers `503` with the reason.
+`POST /api/v1/mail/send` answers `200` only after Resend has accepted the email. When Resend refuses it, cannot be reached or does not answer in time, the service tries up to `RETRY_MAX_ATTEMPTS` times in all (default `3`), waiting `RETRY_MAX_DELAY` milliseconds between tries (default `1000`). If every try fails, it answers `503` with the reason.
+
+Every request for the same email, meaning the same sender, recipient, subject and content, carries the same [idempotency key](https://resend.com/docs/dashboard/emails/idempotency-keys). For 24 hours after Resend accepts an email, a retry or a repeated request therefore answers `200` without delivering a second copy, even when Resend's first answer was lost. After that, the same request delivers the email again.
 
 ## Usage
 
