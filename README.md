@@ -92,7 +92,7 @@ mvn spring-boot:run
 
 This project has no tests yet. Its check only proves that the project builds: Maven compiles and packages it with Temurin 22.
 
-The check runs locally with [Bellows](https://github.com/cinderwood-labs/bellows) inside this repository's Flox environment, so you need Flox and Bellows installed. There are no hosted workflows. Run it before each push:
+The check runs locally with Bellows, the local check runner the maintainers use, inside this repository's Flox environment. There are no hosted workflows. Anyone else can run the same build with `mvn clean package` on Java 22. Run the maintainers' check before each push:
 
 ```sh
 bellows verify --repository daily-coding-problem/mail-service --base origin/main --profile local
