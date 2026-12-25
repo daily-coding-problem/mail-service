@@ -87,6 +87,10 @@ Create a `.env` file in the project root with the content found in the [`.env.ex
 
 Set `DCP_SERVICE_TOKEN` to a long random secret, and set the same value for the api-service. Every route of this service except `GET /api/v1/mail/problem/random` (without `provide_solution=true`) requires the header `Authorization: Bearer <secret>`. When `DCP_SERVICE_TOKEN` is unset or blank, those routes refuse every request. This service sends the header on its calls to the api-service.
 
+**Sender Address**
+
+Set `DEFAULT_FROM_MAIL_ID` to the address the daily emails come from. When `ENVIRONMENT` is `test` or `production`, it must be an address on a domain [verified at Resend](https://resend.com/domains). While it is unset or blank there, `POST /api/v1/mail/send` sends nothing and answers `503` with a message naming the setting, unless the request carries its own `from` address. In `development`, an unset address falls back to Resend's test sender, `onboarding@resend.dev`.
+
 ## Usage
 
 Start the service with Docker:
