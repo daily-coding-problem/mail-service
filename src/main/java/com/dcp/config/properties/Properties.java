@@ -19,6 +19,7 @@ public class Properties {
 	private final Mail mail = new Mail();
 	private final Services services = new Services();
 	private final Cors cors = new Cors();
+	private final Auth auth = new Auth();
 	private final Resend resend = new Resend();
 	private final Environment environment = new Environment();
 
@@ -66,6 +67,16 @@ public class Properties {
 		public static class Email {
 			private String url;
 		}
+	}
+
+	@Data
+	@Validated
+	public static class Auth {
+		/**
+		 * Shared secret sent as {@code Authorization: Bearer <token>}. Blank means
+		 * no caller can pass the protected routes.
+		 */
+		private String serviceToken;
 	}
 
 	@Setter

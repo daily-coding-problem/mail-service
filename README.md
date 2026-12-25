@@ -74,6 +74,10 @@ docker network create dcp
 
 Create a `.env` file in the project root with the content found in the [`.env.example`](/.env.example) file.
 
+**Service Token**
+
+Set `DCP_SERVICE_TOKEN` to a long random secret, and set the same value for the api-service. Every route of this service except `GET /api/v1/mail/problem/random` (without `provide_solution=true`) requires the header `Authorization: Bearer <secret>`. When `DCP_SERVICE_TOKEN` is unset or blank, those routes refuse every request. This service sends the header on its calls to the api-service.
+
 ## Usage
 
 Start the service with Docker:
@@ -90,7 +94,7 @@ mvn spring-boot:run
 
 ## Test
 
-This project has no tests yet. Its check only proves that the project builds: Maven compiles and packages it with Temurin 22.
+Maven runs the tests and packages the project with Temurin 22. The tests start the service without a database or any outside service, using made-up values, so they make no paid or real calls. Run them with `mvn test`.
 
 The check runs locally with Bellows, the local check runner the maintainers use, inside this repository's Flox environment. There are no hosted workflows. Anyone else can run the same build with `mvn clean package` on Java 22. Run the maintainers' check before each push:
 
