@@ -5,7 +5,6 @@ const net = require('net');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawn, spawnSync } = require('child_process');
-const { once } = require('events');
 const { pathToFileURL } = require('url');
 const puppeteer = require('puppeteer-core');
 
@@ -37,13 +36,20 @@ function start(name, command, args, options) {
   const fd = fs.openSync(log, 'w');
   const child = spawn(command, args, { ...options, stdio: ['ignore', fd, fd] });
   fs.closeSync(fd);
-  running.push({ name, child, log });
-  return child;
+  const program = { name, child, log, ended: false };
+  program.end = new Promise((resolve) => {
+    const end = () => { program.ended = true; resolve(); };
+    child.on('exit', end);
+    // A program that cannot start gives an error and no exit. Unhandled, it would end this script before its cleanup.
+    child.on('error', (error) => { fs.appendFileSync(log, `${error.message}\n`); end(); });
+  });
+  running.push(program);
+  return program;
 }
 
 async function waitUntil(isReady, what) {
   for (let tries = 0; tries < 240; tries++) {
-    const dead = running.find((s) => s.child.exitCode !== null);
+    const dead = running.find((s) => s.ended);
     if (dead) throw new Error(`${dead.name} stopped. See ${dead.log}`);
     if (await isReady()) return;
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -66,14 +72,14 @@ async function emails() {
   const apiJar = jar(api);
   const mailJar = jar(root);
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'banner-db-'));
-  let databaseExit;
+  let database;
   let cleaning;
   const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
   // Every caller shares one cleanup, so a second Ctrl-C waits for the first instead of cutting it short.
   const cleanUp = () => cleaning ??= (async () => {
     // PostgreSQL stops at once on SIGINT. On SIGTERM it waits for its clients to leave.
     for (const { child } of running) child.kill('SIGINT');
-    await databaseExit;
+    await database?.end;
     fs.rmSync(data, { recursive: true, force: true });
     for (const signal of signals) process.off(signal, interrupted);
   })();
@@ -87,8 +93,8 @@ async function emails() {
   try {
     execFileSync('initdb', ['-D', data, '-U', 'banner', '--auth=trust', '--locale=C', '-E', 'UTF8'], { env, stdio: 'ignore' });
     // Started without pg_ctl, which would put it in its own session, out of Ctrl-C's reach.
-    databaseExit = once(start('postgres', 'postgres',
-      ['-D', data, '-p', String(dbPort), '-c', `listen_addresses=${HOST}`, '-c', 'unix_socket_directories='], { env }), 'exit');
+    database = start('postgres', 'postgres',
+      ['-D', data, '-p', String(dbPort), '-c', `listen_addresses=${HOST}`, '-c', 'unix_socket_directories='], { env });
     await waitUntil(() => spawnSync('pg_isready', ['-q'], { env: pg }).status === 0, 'PostgreSQL');
     execFileSync('createdb', [], { env: pg });
     for (const file of [path.join(api, 'src/main/resources/schema.sql'), path.join(__dirname, 'seed.sql')]) {
