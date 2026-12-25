@@ -4,7 +4,8 @@ const fs = require('fs');
 const net = require('net');
 const os = require('os');
 const path = require('path');
-const { execFileSync, spawn } = require('child_process');
+const { execFileSync, spawn, spawnSync } = require('child_process');
+const { once } = require('events');
 const { pathToFileURL } = require('url');
 const puppeteer = require('puppeteer-core');
 
@@ -40,19 +41,20 @@ function start(name, command, args, options) {
   return child;
 }
 
-async function listening(port) {
+async function waitUntil(isReady, what) {
   for (let tries = 0; tries < 240; tries++) {
     const dead = running.find((s) => s.child.exitCode !== null);
     if (dead) throw new Error(`${dead.name} stopped. See ${dead.log}`);
-    const open = await new Promise((resolve) => {
-      const socket = net.connect(port, HOST, () => { socket.destroy(); resolve(true); });
-      socket.on('error', () => resolve(false));
-    });
-    if (open) return;
+    if (await isReady()) return;
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
-  throw new Error(`Nothing listens on port ${port}. See the logs in ${out}`);
+  throw new Error(`${what} did not start. See the logs in ${out}`);
 }
+
+const listening = (port) => waitUntil(() => new Promise((resolve) => {
+  const socket = net.connect(port, HOST, () => { socket.destroy(); resolve(true); });
+  socket.on('error', () => resolve(false));
+}), `The service on port ${port}`);
 
 function jar(dir) {
   execFileSync('mvn', ['-B', '-q', '-ntp', 'clean', 'package', '-DskipTests'], { cwd: dir, env, stdio: 'inherit' });
@@ -64,14 +66,30 @@ async function emails() {
   const apiJar = jar(api);
   const mailJar = jar(root);
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'banner-db-'));
+  let databaseExit;
+  let cleaning;
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+  // Every caller shares one cleanup, so a second Ctrl-C waits for the first instead of cutting it short.
+  const cleanUp = () => cleaning ??= (async () => {
+    // PostgreSQL stops at once on SIGINT. On SIGTERM it waits for its clients to leave.
+    for (const { child } of running) child.kill('SIGINT');
+    await databaseExit;
+    fs.rmSync(data, { recursive: true, force: true });
+    for (const signal of signals) process.off(signal, interrupted);
+  })();
+  const interrupted = async (signal) => {
+    await cleanUp();
+    process.kill(process.pid, signal);
+  };
+  for (const signal of signals) process.on(signal, interrupted);
   const [dbPort, apiPort, emailPort, mailPort] = [await freePort(), await freePort(), await freePort(), await freePort()];
   const pg = { ...env, PGHOST: HOST, PGPORT: String(dbPort), PGUSER: 'banner', PGDATABASE: 'banner' };
-  let database = false;
   try {
     execFileSync('initdb', ['-D', data, '-U', 'banner', '--auth=trust', '--locale=C', '-E', 'UTF8'], { env, stdio: 'ignore' });
-    execFileSync('pg_ctl', ['-D', data, '-w', '-l', path.join(out, 'postgres.log'), '-o',
-      `-p ${dbPort} -c listen_addresses=${HOST} -c unix_socket_directories=''`, 'start'], { env, stdio: 'ignore' });
-    database = true;
+    // Started without pg_ctl, which would put it in its own session, out of Ctrl-C's reach.
+    databaseExit = once(start('postgres', 'postgres',
+      ['-D', data, '-p', String(dbPort), '-c', `listen_addresses=${HOST}`, '-c', 'unix_socket_directories='], { env }), 'exit');
+    await waitUntil(() => spawnSync('pg_isready', ['-q'], { env: pg }).status === 0, 'PostgreSQL');
     execFileSync('createdb', [], { env: pg });
     for (const file of [path.join(api, 'src/main/resources/schema.sql'), path.join(__dirname, 'seed.sql')]) {
       execFileSync('psql', ['-q', '-v', 'ON_ERROR_STOP=1', '-f', file], { env: pg, stdio: ['ignore', 'ignore', 'inherit'] });
@@ -112,9 +130,7 @@ async function emails() {
     if (random === named) throw new Error('/api/v1/mail/problem/random kept returning the named problem');
     return [named, random];
   } finally {
-    for (const { child } of running) child.kill();
-    if (database) execFileSync('pg_ctl', ['-D', data, '-m', 'immediate', '-w', 'stop'], { env, stdio: 'ignore' });
-    fs.rmSync(data, { recursive: true, force: true });
+    await cleanUp();
   }
 }
 
