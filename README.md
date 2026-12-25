@@ -18,6 +18,7 @@ Mail Service a modular service that sends emails to users.
 - [Installation](#installation)
 - [Configuration](#configuration)
 - [Usage](#usage)
+- [Test](#test)
 - [License](#license)
 
 ## Features
@@ -85,6 +86,16 @@ Or without Docker:
 
 ```sh
 mvn spring-boot:run
+```
+
+## Test
+
+This project has no tests yet. Its check only proves that the project builds: Maven compiles and packages it with Temurin 22.
+
+The check runs locally with Bellows, the local check runner the maintainers use, inside this repository's Flox environment. There are no hosted workflows. Anyone else can run the same build with `mvn clean package` on Java 22. Run the maintainers' check before each push:
+
+```sh
+bellows verify --repository daily-coding-problem/mail-service --base origin/main --profile local
 ```
 
 ## License
