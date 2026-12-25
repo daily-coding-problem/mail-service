@@ -1,0 +1,18 @@
+Draws brand/banner.png and brand/banner.gif from the emails this service returns for
+GET /api/v1/mail/problem/two-sum and GET /api/v1/mail/problem/random.
+
+build.js builds and runs this service, the api-service and the email-service on 127.0.0.1,
+with a throwaway PostgreSQL loaded from the api-service's schema.sql and seed.sql. It sends no mail.
+
+Needs Java 22, Maven, PostgreSQL (initdb, pg_ctl, createdb, psql), Node, ffmpeg, lsof and a Chrome
+or headless shell. Check out api-service and email-service beside this repository, or name their
+folders in API_SERVICE_DIR and EMAIL_SERVICE_DIR, and install the email-service's packages first.
+
+  cd brand/source
+  npm ci
+  CHROME=/path/to/chrome node build.js
+
+Banner: 1600 x 800, shown at 800 wide.
+Colors: paper F7F5FF, ink 211B42, muted 615A7E, rule DDD7F4, violet 5145DD.
+Badges in the README: flat-square, label 211B42, value and logo DDD7F4.
+avatar.png is the Daily Coding Problem organisation's unchanged avatar.
