@@ -1,6 +1,7 @@
 package com.dcp.mail_service.v1.controllers;
 
 import com.resend.Resend;
+import com.resend.core.net.RequestOptions;
 import com.resend.services.emails.Emails;
 import com.resend.services.emails.model.CreateEmailOptions;
 import org.junit.jupiter.api.Test;
@@ -13,6 +14,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -51,7 +53,7 @@ class MailSenderAddressTest {
 			.andExpect(status().isOk());
 
 		ArgumentCaptor<CreateEmailOptions> sent = ArgumentCaptor.forClass(CreateEmailOptions.class);
-		verify(provider).send(sent.capture());
+		verify(provider).send(sent.capture(), any(RequestOptions.class));
 		assertThat(sent.getValue().getFrom()).isEqualTo("made-up-sender@example.com");
 		assertThat(sent.getValue().getTo()).containsExactly("made-up@example.com");
 	}
