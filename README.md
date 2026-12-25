@@ -94,7 +94,7 @@ mvn spring-boot:run
 
 ## Test
 
-This project has no tests yet. Its check only proves that the project builds: Maven compiles and packages it with Temurin 22.
+Maven runs the tests and packages the project with Temurin 22. The tests start the service without a database or any outside service, using made-up values, so they make no paid or real calls. Run them with `mvn test`.
 
 The check runs locally with Bellows, the local check runner the maintainers use, inside this repository's Flox environment. There are no hosted workflows. Anyone else can run the same build with `mvn clean package` on Java 22. Run the maintainers' check before each push:
 

@@ -8,4 +8,4 @@ There are no hosted workflows. Checks run locally with Bellows, inside this repo
 
 - Before each push, after committing:
   `bellows verify --repository daily-coding-problem/mail-service --base origin/main --profile local`
-  (Maven build on Temurin 22. The project has no tests yet, so this proves only that it builds.)
+  (Maven build and tests on Temurin 22.)
