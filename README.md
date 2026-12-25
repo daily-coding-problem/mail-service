@@ -74,6 +74,10 @@ docker network create dcp
 
 Create a `.env` file in the project root with the content found in the [`.env.example`](/.env.example) file.
 
+**Service Token**
+
+Set `DCP_SERVICE_TOKEN` to a long random secret, and set the same value for the api-service. Every route of this service except `GET /api/v1/mail/problem/random` (without `provide_solution=true`) requires the header `Authorization: Bearer <secret>`. When `DCP_SERVICE_TOKEN` is unset or blank, those routes refuse every request. This service sends the header on its calls to the api-service.
+
 ## Usage
 
 Start the service with Docker:
