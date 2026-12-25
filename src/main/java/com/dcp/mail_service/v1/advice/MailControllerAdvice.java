@@ -1,5 +1,6 @@
 package com.dcp.mail_service.v1.advice;
 
+import com.dcp.mail_service.v1.services.SenderNotConfiguredException;
 import com.resend.core.exception.ResendException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,6 +19,13 @@ public class MailControllerAdvice {
 	public ResponseEntity<String> handleResendException(ResendException ex) {
 		logger.error("Failed to send email: {}", ex.getMessage(), ex);
 		return new ResponseEntity<>("Failed to send email: " + ex.getMessage(), HttpStatus.SERVICE_UNAVAILABLE);
+	}
+
+	@ExceptionHandler(SenderNotConfiguredException.class)
+	public ResponseEntity<String> handleSenderNotConfigured(SenderNotConfiguredException ex) {
+		String message = "Email not sent: " + ex.getMessage();
+		logger.error(message);
+		return new ResponseEntity<>(message, HttpStatus.SERVICE_UNAVAILABLE);
 	}
 
 	@ExceptionHandler(Exception.class)

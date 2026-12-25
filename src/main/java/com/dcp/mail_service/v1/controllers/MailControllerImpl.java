@@ -7,6 +7,7 @@ import com.dcp.api_service.v1.services.ProblemService;
 import com.dcp.email_service.v1.services.EmailService;
 import com.dcp.mail_service.v1.entities.Email;
 import com.dcp.mail_service.v1.services.MailService;
+import com.dcp.mail_service.v1.services.SenderAddress;
 import com.dcp.mail_service.v1.services.markdown.MarkdownConverter;
 import com.dcp.mail_service.v1.services.markdown.MarkdownDetector;
 import com.resend.core.exception.ResendException;
@@ -20,13 +21,15 @@ public class MailControllerImpl implements MailController {
 	private final ProblemService problemService;
 	private final EmailService emailService;
 	private final MailService mailService;
+	private final SenderAddress senderAddress;
 
 	@Autowired
-	public MailControllerImpl(APIService apiService, ProblemService problemService, EmailService emailService, MailService mailService) {
+	public MailControllerImpl(APIService apiService, ProblemService problemService, EmailService emailService, MailService mailService, SenderAddress senderAddress) {
 		this.apiService = apiService;
 		this.problemService = problemService;
 		this.emailService = emailService;
 		this.mailService = mailService;
+		this.senderAddress = senderAddress;
 	}
 
 	@Override
@@ -86,6 +89,9 @@ public class MailControllerImpl implements MailController {
 
 	@Override
 	public void sendEmail(Email email) throws ResendException {
+		// Resolved here because the send itself runs after the response: only a refusal raised now reaches the caller,
+		// and the api-service records a problem as sent unless this route answers with an error.
+		email.setFrom(senderAddress.forEmail(email));
 		mailService.sendEmail(email);
 	}
 }

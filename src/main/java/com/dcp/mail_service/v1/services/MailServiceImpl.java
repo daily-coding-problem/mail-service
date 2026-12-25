@@ -17,22 +17,21 @@ public class MailServiceImpl implements MailService {
 	private static final Logger logger = LoggerFactory.getLogger(MailServiceImpl.class);
 
 	private final Properties properties;
+	private final Resend resend;
 
 	@Autowired
-	public MailServiceImpl(Properties properties) {
+	public MailServiceImpl(Properties properties, Resend resend) {
 		this.properties = properties;
+		this.resend = resend;
 	}
 
 	@Override
 	public void sendEmail(Email email) {
-		Resend resend = new Resend(properties.getResend().getApiKey());
-
 		// When using 'Resend', we can only send emails from the 'from' address that is verified in the Resend account.
 		// Moreover, we can only send emails to the 'to' address that is verified in the Resend account.
-		String from = determineFromAddress(email);
 		String to = determineToAddress(email);
 
-		CreateEmailOptions params = buildEmailOptions(from, to, email);
+		CreateEmailOptions params = buildEmailOptions(to, email);
 
 		try {
 			CreateEmailResponse data = resend.emails().send(params);
@@ -42,21 +41,15 @@ public class MailServiceImpl implements MailService {
 		}
 	}
 
-	private String determineFromAddress(Email email) {
-		return properties.getEnvironment().getName().equals(EnvironmentName.DEVELOPMENT.getValue())
-			? properties.getMail().getFrom()
-			: email.getFrom();
-	}
-
 	private String determineToAddress(Email email) {
 		return properties.getEnvironment().getName().equals(EnvironmentName.DEVELOPMENT.getValue())
 			? properties.getMail().getTo()
 			: email.getTo();
 	}
 
-	private CreateEmailOptions buildEmailOptions(String from, String to, Email email) {
+	private CreateEmailOptions buildEmailOptions(String to, Email email) {
 		return CreateEmailOptions.builder()
-			.from(from)
+			.from(email.getFrom())
 			.to(to)
 			.subject(email.getSubject())
 			.html(email.getHtml())

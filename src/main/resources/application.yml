@@ -25,7 +25,7 @@ properties:
     environment:
         name: ${ENVIRONMENT:development}
     mail:
-        from: ${DEFAULT_FROM_MAIL_ID:onboarding@resend.dev}
+        from: ${DEFAULT_FROM_MAIL_ID:}
         to: ${DEFAULT_TO_MAIL_ID:nicholasadamouemail@gmail.com}
     resend:
         api-key: ${RESEND_API_KEY}
