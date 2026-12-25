@@ -173,6 +173,7 @@ ${items.map((item, i) => `<div class="item${i === index ? ' on' : ''}">${item.la
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   const returned = await emails();
+  let length = 0;
 
   const browser = await puppeteer.launch({ executablePath: process.env.CHROME, args: ['--allow-file-access-from-files', '--hide-scrollbars'] });
   try {
@@ -218,14 +219,15 @@ ${items.map((item, i) => `<div class="item${i === index ? ' on' : ''}">${item.la
         last = `${String(frames++).padStart(2, '0')}.png`;
         await shot(i, Math.round(part * depth[i]), path.join(out, last));
         list += `file '${last}'\nduration ${seconds}\n`;
+        length += seconds;
       }
     }
-    // ffmpeg's concat reader ignores the last duration unless the frame is listed again.
+    // ffmpeg's concat reader ignores the last duration unless the frame is listed again. It then applies it twice, so -t cuts the extra.
     fs.writeFileSync(path.join(out, 'frames.txt'), `${list}file '${last}'\n`);
   } finally {
     await browser.close();
   }
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-i', path.join(out, 'frames.txt'), '-vf',
     'fps=10,split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle',
-    path.join(root, 'brand/banner.gif')]);
+    '-t', String(length), path.join(root, 'brand/banner.gif')]);
 })();
