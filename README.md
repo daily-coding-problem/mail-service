@@ -97,6 +97,10 @@ Set `DEFAULT_FROM_MAIL_ID` to the address the daily emails come from. When `ENVI
 
 Every request for the same email, meaning the same sender, recipient, subject and content, carries the same [idempotency key](https://resend.com/docs/dashboard/emails/idempotency-keys). For 24 hours after Resend accepts an email, a retry or a repeated request therefore answers `200` without delivering a second copy, even when Resend's first answer was lost. After that, the same request delivers the email again.
 
+**Unsubscribe Button**
+
+When the email's HTML has a link marked `rel="unsubscribe"` with an `https` address, the email is sent with the [`List-Unsubscribe`](https://resend.com/docs/dashboard/emails/add-unsubscribe-to-transactional-emails) headers, so mail apps can show their own unsubscribe button for the same address. The email-service marks that link in every daily email, and takes its address from its own `REACT_APP_API_SERVICE` setting. While that address is not `https`, as on a developer's computer, the email is sent without the headers.
+
 ## Usage
 
 Start the service with Docker:

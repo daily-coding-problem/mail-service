@@ -61,6 +61,7 @@ public class MailServiceImpl implements MailService {
 			.to(to)
 			.subject(email.getSubject())
 			.html(email.getHtml())
+			.headers(UnsubscribeHeaders.from(email.getHtml()))
 			.build();
 	}
 
