@@ -63,7 +63,7 @@ public class MailControllerImpl implements MailController {
 		}
 
 		if (provideSolution) {
-			if (!problem.getSolution().isEmpty()) {
+			if (problem.getSolution() != null && !problem.getSolution().isEmpty()) {
 				return emailService.generate(problem, unsubscribeToken);
 			}
 
@@ -82,6 +82,9 @@ public class MailControllerImpl implements MailController {
 				// the solution again.
 				problemService.updateProblem(problem);
 			}
+		} else {
+			// Stored for an earlier solution email. The email-service shows any solution it is given
+			problem.setSolution(null);
 		}
 
 		return emailService.generate(problem, unsubscribeToken);
