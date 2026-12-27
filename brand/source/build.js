@@ -126,7 +126,7 @@ async function emails() {
       const body = await response.text();
       // The service answers some failures with a plain sentence and status 200.
       if (!response.ok || !body.startsWith('<!DOCTYPE')) throw new Error(`${url} answered ${response.status}: ${body.slice(0, 200)}`);
-      console.log(`GET /api/v1/mail/problem/${slug} -> ${response.status}, "${body.match(/<h3[^>]*>(.*?)<\/h3>/s)?.[1]}"`);
+      console.log(`GET /api/v1/mail/problem/${slug} -> ${response.status}, "${body.match(/<h1[^>]*>(.*?)<\/h1>/s)?.[1]}"`);
       return body;
     };
     const named = await get('two-sum');
